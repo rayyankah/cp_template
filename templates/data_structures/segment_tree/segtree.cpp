@@ -1,112 +1,158 @@
-// segtree<Node> st(a); st.set(i, v); st.modify(i, f); st.query(l, r); st.root(). Node needs merge(a, b), no identity needed
-template <class Node>
-struct segtree
-{
+#include <bits/stdc++.h>
+using namespace std;
+#define int long long
+#define nl '\n'
+#define rep(i,a,b) for(int i=a;i<b;i++)
+
+//================ Segment Tree ================
+// change ONLY: node, identity(), makeLeaf(), merge(), applyNode()
+struct node{
+    int sum, mx;
+};
+
+//doesn't affect merge -> returned when completely outside
+node identity(){
+    return {0, LLONG_MIN};
+}
+
+//leaf node from a single value
+node makeLeaf(int val){
+    return {val, val};
+}
+
+//combine left and right child
+node merge(node L, node R){
+    node res;
+    res.sum = L.sum+R.sum;
+    res.mx = max(L.mx, R.mx);
+    return res;
+}
+
+struct SegTree{
     int n;
-    vector<Node> t;
-    vi pos;
+    vector<node> seg;
+    vector<int> lazy;//pending update for children (seg[idx] itself is already updated)
 
-    segtree(const vector<Node> &a) : n(a.size()), t(4 * a.size()), pos(a.size()) { build(1, 0, n - 1, a); }
+    SegTree(int _n){
+        n = _n;
+        seg.assign(4*n, identity());
+        lazy.assign(4*n, 0);
+    }
 
-    void build(int x, int l, int r, const vector<Node> &a)
-    {
-        if (l == r)
-        {
-            t[x] = a[l];
-            pos[l] = x;
+    //apply "add val to every element of [l,r]" on this node
+    void applyNode(int idx, int l, int r, int val){
+        seg[idx].sum += (r-l+1)*val;
+        seg[idx].mx += val;
+        lazy[idx] += val;//children still need it
+    }
+
+    //push pending laziness to children
+    void push(int idx, int l, int r){
+        if(lazy[idx]!=0 && l!=r){
+            int mid = l+(r-l)/2;
+            applyNode(2*idx+1, l, mid, lazy[idx]);
+            applyNode(2*idx+2, mid+1, r, lazy[idx]);
+        }
+        lazy[idx]=0;
+    }
+
+    void build(int idx, int l, int r, vector<int> &a){
+        lazy[idx]=0;
+        if(l==r){
+            seg[idx]=makeLeaf(a[l]);
             return;
         }
-        int m = (l + r) / 2;
-        build(2 * x, l, m, a);
-        build(2 * x + 1, m + 1, r, a);
-        t[x] = merge(t[2 * x], t[2 * x + 1]);
+        int mid = l+(r-l)/2;
+        build(2*idx+1, l, mid, a);//left child
+        build(2*idx+2, mid+1, r, a);//right child
+        seg[idx]=merge(seg[2*idx+1], seg[2*idx+2]);
     }
 
-    void pull(int x)
-    {
-        for (x >>= 1; x; x >>= 1)
-            t[x] = merge(t[2 * x], t[2 * x + 1]);
-    }
-
-    void set(int i, const Node &v)
-    {
-        t[pos[i]] = v;
-        pull(pos[i]);
-    }
-
-    template <class F>
-    void modify(int i, F f)
-    {
-        f(t[pos[i]]);
-        pull(pos[i]);
-    }
-
-    void query(int x, int l, int r, int ql, int qr, Node &res, bool &has)
-    {
-        if (qr < l || r < ql)
-            return;
-        if (ql <= l && r <= qr)
-        {
-            res = has ? merge(res, t[x]) : t[x];
-            has = true;
+    //set leaf at pos to v
+    void pointSet(int idx, int l, int r, int pos, node v){
+        if(l==r){
+            seg[idx]=v;
             return;
         }
-        int m = (l + r) / 2;
-        query(2 * x, l, m, ql, qr, res, has);
-        query(2 * x + 1, m + 1, r, ql, qr, res, has);
+        push(idx, l, r);
+        int mid = l+(r-l)/2;
+        if(pos<=mid) pointSet(2*idx+1, l, mid, pos, v);
+        else pointSet(2*idx+2, mid+1, r, pos, v);
+        seg[idx]=merge(seg[2*idx+1], seg[2*idx+2]);
     }
 
-    Node query(int l, int r)
-    {
-        Node res{};
-        bool has = false;
-        query(1, 0, n - 1, l, r, res, has);
-        return res;
+    //add val to [ql,qr]
+    void rangeUpdate(int idx, int l, int r, int ql, int qr, int val){
+        if(l>qr || r<ql) return;//completely outside
+        if(l>=ql && r<=qr){
+            applyNode(idx, l, r, val);//completely inside
+            return;
+        }
+        push(idx, l, r);//overlapping
+        int mid = l+(r-l)/2;
+        rangeUpdate(2*idx+1, l, mid, ql, qr, val);
+        rangeUpdate(2*idx+2, mid+1, r, ql, qr, val);
+        seg[idx]=merge(seg[2*idx+1], seg[2*idx+2]);
     }
 
-    Node root() { return t[1]; }
+    node query(int idx, int l, int r, int ql, int qr){
+        if(l>qr || r<ql) return identity();//completely outside
+        if(l>=ql && r<=qr) return seg[idx];//completely inside
+        push(idx, l, r);
+        int mid = l+(r-l)/2;
+        return merge(query(2*idx+1, l, mid, ql, qr),
+                     query(2*idx+2, mid+1, r, ql, qr));
+    }
+
+    void build(vector<int> &a){ build(0, 0, n-1, a); }
+    void pointUpdate(int pos, int val){ pointSet(0, 0, n-1, pos, makeLeaf(val)); }//set a[pos] = val
+    void pointSet(int pos, node v){ pointSet(0, 0, n-1, pos, v); }
+    void rangeUpdate(int l, int r, int val){ rangeUpdate(0, 0, n-1, l, r, val); }
+    node query(int l, int r){ return query(0, 0, n-1, l, r); }
 };
 
-struct SumNode
+//================ Code starts here ================
+void solve()
 {
-    int sum = 0, mn = LLONG_MAX, mx = LLONG_MIN;
-};
-SumNode merge(const SumNode &a, const SumNode &b)
-{
-    return {a.sum + b.sum, min(a.mn, b.mn), max(a.mx, b.mx)};
+  int n;
+  cin >>n;
+  vector<int> a(n);
+  rep(i,0,n){
+    cin>>a[i];
+  }
+  SegTree st(n);
+  st.build(a);
+  int q;
+  cin >>q;
+  while(q--){
+    int type;
+    cin >>type;
+    if(type==1){//add val to [l,r]
+        int l,r,val;
+        cin >>l>>r>>val;
+        l--,r--;//0 based
+        st.rangeUpdate(l,r,val);
+    }
+    else if(type==2){//set a[pos]=val
+        int pos,val;
+        cin >>pos>>val;
+        pos--;
+        st.pointUpdate(pos,val);
+    }
+    else{//sum and max of [l,r]
+        int l,r;
+        cin >>l>>r;
+        l--,r--;
+        node ans = st.query(l,r);
+        cout<<ans.sum<<" "<<ans.mx<<nl;
+    }
+  }
 }
 
-struct MaxSubNode
+signed main()
 {
-    int sum = 0, pre = 0, suf = 0, best = 0;
-};
-MaxSubNode makeMaxSub(int v) { return {v, v, v, v}; }
-MaxSubNode merge(const MaxSubNode &a, const MaxSubNode &b)
-{
-    return {a.sum + b.sum, max(a.pre, a.sum + b.pre), max(b.suf, b.sum + a.suf), max({a.best, b.best, a.suf + b.pre})};
-}
-
-template <int K>
-struct DsuNode
-{
-    array<int, K> p;
-    DsuNode() { iota(all(p), 0); }
-    int find(int x)
-    {
-        while (x != p[x])
-            x = p[x] = p[p[x]];
-        return x;
-    }
-    void unite(int a, int b)
-    {
-        a = find(a), b = find(b);
-        if (a != b)
-            p[b] = a;
-    }
-};
-template <int K>
-DsuNode<K> merge(DsuNode<K> a, DsuNode<K> b)
-{
-    rep(i, 0, K) a.unite(i, b.find(i));
-    return a;
+  ios::sync_with_stdio(false);
+  cin.tie(nullptr);
+  solve();
+  return 0;
 }
